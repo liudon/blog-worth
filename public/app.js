@@ -75,9 +75,6 @@ const els = {
   rankingSection: document.getElementById('ranking'),
   rankingPodium: document.getElementById('ranking-podium'),
   rankingList: document.getElementById('ranking-list'),
-  joinDialog: document.getElementById('join-dialog'),
-  joinCancelBtn: document.getElementById('join-cancel-btn'),
-  joinConfirmBtn: document.getElementById('join-confirm-btn'),
   howBtn: document.getElementById('how-btn'),
   howDialog: document.getElementById('how-dialog'),
   howCloseBtn: document.getElementById('how-close-btn'),
@@ -814,8 +811,9 @@ async function handleCopyLink(event) {
 
 async function submitJoinRanking() {
   const auth = state.currentEstimate?.rankingAuth;
-  if (!auth) return;
-  els.joinConfirmBtn.disabled = true;
+  if (!auth || els.joinRankingBtn.disabled) return;
+  els.joinRankingBtn.disabled = true;
+  if (els.publishRank) els.publishRank.disabled = true;
   try {
     const res = await fetch('/api/ranking', {
       method: 'POST',
@@ -824,21 +822,20 @@ async function submitJoinRanking() {
     });
     const data = await res.json();
     if (!res.ok) throw new Error(data?.error || '提交失败，请重试');
-    els.joinDialog.close();
     state.currentEstimate.isPublic = true;
     state.currentEstimate.currentRank = data.rank || data.projectedRank || null;
     state.currentEstimate.projectedRank = state.currentEstimate.currentRank;
     state.optimisticEntry = null;
     syncRankingButton(state.currentEstimate);
-    els.publishRank.hidden = true;
+    if (els.publishRank) els.publishRank.hidden = true;
     await loadRanking();
     els.rankingSection?.scrollIntoView({ behavior: 'smooth' });
   } catch (err) {
-    els.joinDialog.close();
     els.joinStatus.hidden = false;
     els.joinStatus.textContent = err?.message || '提交失败，请重试';
   } finally {
-    els.joinConfirmBtn.disabled = false;
+    els.joinRankingBtn.disabled = false;
+    if (els.publishRank) els.publishRank.disabled = false;
   }
 }
 
@@ -861,18 +858,14 @@ els.copyImgBtn.addEventListener('click', handleCopyImage);
 els.copyLinkBtn.addEventListener('click', handleCopyLink);
 els.joinRankingBtn.addEventListener('click', () => {
   if (!state.currentEstimate?.isPublic && state.currentEstimate?.canRank && state.currentEstimate?.rankingAuth) {
-    els.joinDialog.showModal();
+    submitJoinRanking();
     return;
   }
   if (!els.currentRanking.hidden) {
     els.rankingSection?.scrollIntoView({ behavior: 'smooth' });
-    return;
   }
-  els.joinDialog.showModal();
 });
-els.publishRank.addEventListener('click', () => els.joinDialog.showModal());
-els.joinCancelBtn.addEventListener('click', () => els.joinDialog.close());
-els.joinConfirmBtn.addEventListener('click', submitJoinRanking);
+els.publishRank?.addEventListener('click', submitJoinRanking);
 els.howBtn?.addEventListener('click', () => els.howDialog?.showModal());
 els.howCloseBtn?.addEventListener('click', () => els.howDialog?.close());
 els.howDialog?.addEventListener('click', (e) => {
