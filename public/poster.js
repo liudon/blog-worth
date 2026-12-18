@@ -74,9 +74,8 @@ function truncateCanvasText(ctx, raw, maxWidth) {
 
 function drawAvatarCircle(ctx, img, title, cx, cy, radius, palette) {
   ctx.save();
-  ctx.beginPath();
-  ctx.arc(cx, cy, radius, 0, Math.PI * 2);
-  ctx.closePath();
+  const size = radius * 2;
+  roundRectPath(ctx, cx - radius, cy - radius, size, size, Math.round(size * 0.22));
   ctx.fillStyle = img ? palette.bgTop : palette.accentMid;
   ctx.fill();
   ctx.strokeStyle = palette.border;
@@ -301,8 +300,7 @@ export async function drawBattle(canvas, finish, left, right, backdrop) {
       c.shadowColor = mint + '88';
       c.shadowBlur = 30;
     }
-    c.beginPath();
-    c.arc(x, 211, 77, 0, Math.PI * 2);
+    roundRectPath(c, x - 77, 211 - 77, 154, 154, 34);
     c.strokeStyle = wins ? mint : p.accentBright;
     c.lineWidth = 4;
     c.stroke();

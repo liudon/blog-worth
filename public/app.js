@@ -459,6 +459,7 @@ function renderSponsors(sponsors = []) {
   label.className = 'sponsor-label';
   label.textContent = '赞助商';
   const nodes = [label];
+  let shownRentLabel = false;
 
   for (let i = 0; i < 3; i += 1) {
     const item = list[i];
@@ -514,10 +515,12 @@ function renderSponsors(sponsors = []) {
     } else {
       const btn = document.createElement('button');
       btn.type = 'button';
-      btn.className = 'sponsor-slot is-placeholder';
-      if (i === 0) {
+      if (!shownRentLabel) {
+        shownRentLabel = true;
+        btn.className = 'sponsor-slot is-placeholder is-next-slot';
         btn.textContent = '广告位招租';
       } else {
+        btn.className = 'sponsor-slot is-placeholder is-plus';
         btn.textContent = '＋';
         btn.setAttribute('aria-label', '广告位招租');
         btn.title = '广告位招租';
