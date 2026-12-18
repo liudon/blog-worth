@@ -1,0 +1,248 @@
+<!doctype html>
+<html lang="zh-CN" data-finish="copper">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Blog Worth · 你的博客值多少钱？</title>
+  <meta name="description" content="输入博客网址，基于公开文章与写作数据估算博客价值。">
+  <meta name="theme-color" content="#080605">
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <div class="ambient" aria-hidden="true"><canvas id="result-silk"></canvas></div>
+  <div class="vignette" aria-hidden="true"></div>
+
+  <header class="topbar wrap">
+    <a class="brand" href="/">
+      <img class="brand-mark" src="/favicon.svg" alt="">
+      <span>Blog Worth</span>
+    </a>
+    <nav class="topnav">
+      <button id="how-btn" type="button" class="nav-link">计算规则</button>
+      <a class="nav-pill" href="#ranking">
+        <svg class="icon-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6M18 9h1.5a2.5 2.5 0 0 0 0-5H18M4 22h16M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20.24 17 22M18 2H6v7a6 6 0 0 0 12 0V2Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        <span>排行榜</span>
+      </a>
+    </nav>
+  </header>
+
+  <main class="wrap">
+    <section id="hero-view" class="hero">
+      <div class="hero-copy">
+        <h1>你的博客<span>值多少钱？</span></h1>
+        <div class="mode-switch" role="group" aria-label="估价模式">
+          <button type="button" id="solo-mode" aria-pressed="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="5"/><path d="M4 21a8 8 0 0 1 16 0"/></svg>单人</button>
+          <button type="button" id="battle-mode" aria-pressed="false"><svg viewBox="0 0 24 24"><path id="swords" d="M3 3h4l12 12-4 4L3 7ZM14 20l6-6m-3 3 5 5M14 8l5-5h3v4l-5 5M9 15l-6 6m1-7 6 6"/></svg>对战</button>
+        </div>
+        <form id="estimate-form" class="search-form" novalidate>
+          <svg class="url-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true">
+            <circle cx="12" cy="12" r="10"/><ellipse cx="12" cy="12" rx="4.5" ry="10"/><path d="M2 12h20"/>
+          </svg>
+          <input
+            id="blog-input"
+            name="blog"
+            type="url"
+            placeholder="输入博客网址"
+            aria-label="输入博客网址"
+            autocapitalize="off"
+            spellcheck="false"
+            autocomplete="url"
+            maxlength="2048"
+            required
+          >
+          <span class="versus" hidden>VS</span>
+          <input id="opponent" name="vs" type="url" placeholder="对手网址" aria-label="对手博客网址" autocapitalize="off" spellcheck="false" maxlength="2048" required disabled hidden>
+          <button id="estimate-btn" type="submit" class="btn-primary">
+            <span id="estimate-btn-label">开始估价</span>
+            <svg id="estimate-spinner" class="btn-spinner" viewBox="0 0 24 24" aria-hidden="true" hidden>
+              <circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-dasharray="42 20"/>
+            </svg>
+          </button>
+        </form>
+        <div id="form-error" class="form-error" role="alert" hidden></div>
+        <div id="examples-row" class="examples-row" hidden>
+          <span class="meta-label">查看示例</span>
+          <div id="examples-list" class="examples-list"></div>
+        </div>
+        <div id="hero-counting" class="hero-counting" hidden aria-live="polite">
+          <p class="counting-title"><span id="counting-action">正在计算</span><br><span class="counting-subject">博客价值</span><em class="counting-dots">…</em></p>
+        </div>
+      </div>
+
+      <div class="hero-coin-wrap">
+        <button id="coin-btn" type="button" class="coin-stage" aria-label="翻转博客纪念币">
+          <canvas aria-hidden="true" width="900" height="900"></canvas>
+        </button>
+      </div>
+
+      <div class="hero-tools">
+        <aside class="sponsors" aria-label="赞助商">
+          <span class="sponsor-label">赞助商</span>
+          <button type="button" class="sponsor-slot is-placeholder">广告位招租</button>
+          <button type="button" class="sponsor-slot is-placeholder" aria-label="广告位招租" title="广告位招租">＋</button>
+          <button type="button" class="sponsor-slot is-placeholder" aria-label="广告位招租" title="广告位招租">＋</button>
+        </aside>
+        <div class="finish-row" role="group" aria-label="金属质感">
+          <span class="finish-name" aria-hidden="true">古铜</span>
+          <button type="button" class="finish-chip active" data-finish-btn="copper" aria-pressed="true" aria-label="古铜" title="古铜"><span class="swatch swatch-copper"></span></button>
+          <button type="button" class="finish-chip" data-finish-btn="silver" aria-pressed="false" aria-label="月银" title="月银"><span class="swatch swatch-silver"></span></button>
+          <button type="button" class="finish-chip" data-finish-btn="gold" aria-pressed="false" aria-label="鎏金" title="鎏金"><span class="swatch swatch-gold"></span></button>
+        </div>
+      </div>
+    </section>
+
+    <section id="result-view" class="result-view" hidden>
+      <div id="result-status" class="result-status" role="status" hidden></div>
+
+      <article id="worth-card" class="worth-card" aria-live="polite">
+        <canvas id="card-art" aria-hidden="true"></canvas>
+        <div class="worth-card-inner">
+          <div class="card-header">
+            <div id="res-avatar" class="avatar-ring"></div>
+            <div class="card-site">
+              <h2 id="res-title" class="card-title"></h2>
+              <p id="res-host" class="card-host"></p>
+            </div>
+          </div>
+          <p class="card-eyebrow">我的博客价值</p>
+          <div id="res-amount" class="card-amount">¥0</div>
+          <p id="res-summary" class="card-summary"></p>
+          <div class="card-bottom">
+            <img id="card-mark" src="/favicon.svg" alt="">
+            <span id="card-domain" class="card-domain"></span>
+          </div>
+        </div>
+      </article>
+
+      <div id="completeness-box" class="completeness-box" hidden>
+        <p id="completeness-text" class="completeness-text"></p>
+      </div>
+
+      <div class="action-bar">
+        <button id="download-btn" type="button" class="btn-primary">
+          <svg class="icon-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          <span>保存图片</span>
+        </button>
+        <button id="copy-img-btn" type="button" class="btn-secondary">
+          <svg class="icon-sm" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2" fill="none" stroke="currentColor" stroke-width="1.7"/><circle cx="8.5" cy="8.5" r="1.5" fill="currentColor"/><path d="m21 15-5-5L5 21" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          <span>复制图片</span>
+        </button>
+        <button id="copy-link-btn" type="button" class="btn-secondary">
+          <svg class="icon-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          <span>复制链接</span>
+        </button>
+        <button id="new-battle" type="button" class="btn-secondary" hidden><svg class="icon-sm" viewBox="0 0 24 24"><use href="#swords"/></svg>再战一场</button>
+        <button id="join-ranking-btn" type="button" class="btn-secondary" hidden>
+          <svg class="icon-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6M18 9h1.5a2.5 2.5 0 0 0 0-5H18M4 22h16M18 2H6v7a6 6 0 0 0 12 0V2Z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          <span>加入排行榜</span>
+        </button>
+      </div>
+
+      <div class="battle-links">
+        <button id="challenge" type="button"><svg class="icon-sm" viewBox="0 0 24 24"><use href="#swords"/></svg><span>复制挑战链接</span></button>
+        <button id="compare" type="button">与其他博客对战 →</button>
+      </div>
+      <div id="join-status" class="join-status" hidden></div>
+
+      <section class="panel breakdown-panel">
+        <div class="panel-head">
+          <h3 class="panel-title">估价明细</h3>
+          <a id="res-visit-link" class="panel-link" href="#" target="_blank" rel="noopener noreferrer">访问博客 ↗</a>
+        </div>
+        <div id="breakdown-list" class="breakdown-list"></div>
+      </section>
+
+      <div id="result-footer-tools" class="result-footer-tools">
+        <form id="retry-form" class="search-form retry-form" novalidate>
+          <svg class="url-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true">
+            <circle cx="12" cy="12" r="10"/><ellipse cx="12" cy="12" rx="4.5" ry="10"/><path d="M2 12h20"/>
+          </svg>
+          <input
+            id="retry-input"
+            name="blog"
+            type="url"
+            placeholder="输入博客网址"
+            aria-label="输入博客网址"
+            autocapitalize="off"
+            spellcheck="false"
+            autocomplete="url"
+            maxlength="2048"
+            required
+          >
+          <button id="retry-btn" type="submit" class="btn-primary">开始估价</button>
+        </form>
+        <div id="result-finish-bar" class="result-finish-bar"></div>
+      </div>
+    </section>
+
+    <section id="ranking" class="ranking-section">
+      <div class="ranking-head">
+        <h2>排行榜</h2>
+        <p><span id="ranking-limit"></span>按公开博客估价排序</p>
+      </div>
+      <div id="current-ranking" hidden>
+        <span id="rank-caption"></span>
+        <span id="rank-host"></span>
+        <strong id="rank-amount"></strong>
+        <button id="publish-rank" type="button" hidden>加入排行榜</button>
+      </div>
+      <div id="ranking-podium" class="ranking-podium" hidden></div>
+      <div id="ranking-list" class="ranking-list" role="region" aria-label="排行榜列表" tabindex="0">暂无记录</div>
+    </section>
+  </main>
+
+  <footer class="wrap foot">
+    <div class="foot-meta">
+      <span>© <span id="foot-year">2026</span> Blog Worth</span>
+      <span class="dot" aria-hidden="true">·</span>
+      <a href="https://liudon.com" target="_blank" rel="noopener noreferrer">流动</a>
+    </div>
+    <div class="foot-links">
+      <a href="https://github.com/liudon/blog-worth" target="_blank" rel="noopener noreferrer" class="foot-link">GitHub</a>
+      <span aria-hidden="true">·</span>
+      <a id="foot-wrapped-link" href="https://blog-wrapped.liudon.xyz" target="_blank" rel="noopener noreferrer" class="foot-link">Blog Wrapped</a>
+    </div>
+  </footer>
+
+  <dialog id="join-dialog" aria-labelledby="join-dialog-title">
+    <h3 id="join-dialog-title">加入排行榜？</h3>
+    <p>将公开博客名称、网址和估价。</p>
+    <div class="dialog-actions">
+      <button id="join-cancel-btn" type="button" class="btn-secondary">取消</button>
+      <button id="join-confirm-btn" type="button" class="btn-primary">加入</button>
+    </div>
+  </dialog>
+
+  <dialog id="how-dialog" class="how-dialog" aria-labelledby="how-dialog-title">
+    <div class="how-head">
+      <h3 id="how-dialog-title">计算规则</h3>
+      <button id="how-close-btn" type="button" class="how-close" aria-label="关闭">×</button>
+    </div>
+    <p class="how-intro">输入任意独立博客网址，基于公开 RSS、Sitemap 与归档页数据估算博客价值，无需登录。</p>
+    <dl class="how-list">
+      <div><dt>起步价</dt><dd>¥3,000</dd></div>
+      <div><dt>写作跨度</dt><dd>¥8,000 × √年</dd></div>
+      <div><dt>文章数</dt><dd>¥3,600 × √篇数</dd></div>
+      <div><dt>篇均字数</dt><dd>¥1,000 × √字数</dd></div>
+      <div><dt>近一年活跃</dt><dd>¥3,500 × 活跃月</dd></div>
+    </dl>
+    <div class="how-notes">
+      <p>总篇数与写作跨度来自公开索引；篇均字数与近一年活跃按最近 12 个月实际发文统计（活跃月最多计 12 个月，近一年无更新则篇均字数与活跃项计为 ¥0）。</p>
+      <p>单人卡片与对战均按五项汇总金额比较，总价相同则为平局。分享链接与榜单点击默认使用 24 小时缓存，通过输入框重新估价可在 1 分钟后刷新数据。</p>
+      <p>数据完整且通过校验的博客可自主选择加入排行榜，按最新估价排序并展示全站真实排名。</p>
+    </div>
+  </dialog>
+
+  <dialog id="sponsor-dialog" class="how-dialog sponsor-dialog" aria-labelledby="sponsor-dialog-title">
+    <div class="how-head">
+      <h3 id="sponsor-dialog-title">赞助与广告合作</h3>
+      <button id="sponsor-close-btn" type="button" class="how-close" aria-label="关闭">×</button>
+    </div>
+    <p id="sponsor-dialog-desc" class="how-intro"></p>
+    <dl id="sponsor-contact-list" class="how-list sponsor-contact-list"></dl>
+  </dialog>
+
+  <script type="module" src="/app.js"></script>
+</body>
+</html>

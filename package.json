@@ -1,0 +1,31 @@
+{
+  "name": "blog-worth",
+  "version": "1.0.0",
+  "description": "BlogWorth — 独立博客估价（零依赖、零数据库、部署到 Cloudflare Workers）",
+  "type": "module",
+  "private": false,
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "homepage": "https://blog-worth.liudon.xyz",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/liudon/blog-worth.git"
+  },
+  "author": {
+    "name": "流动",
+    "url": "https://liudon.com"
+  },
+  "scripts": {
+    "dev": "node scripts/dev-server.mjs",
+    "test": "node --test tests/*.test.mjs"
+  },
+  "keywords": [
+    "blog-worth",
+    "indie-blog",
+    "rss",
+    "sitemap",
+    "cloudflare-workers"
+  ],
+  "license": "MIT"
+}

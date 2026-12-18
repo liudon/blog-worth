@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 48 48">
+  <style>
+    #silver:target ~ g .tile { fill: #ced8e3; }
+    #gold:target ~ g .tile { fill: #f6cf74; }
+  </style>
+  <g id="silver"/>
+  <g id="gold"/>
+  <g transform="rotate(-9 24 24)" stroke="#10100e" stroke-width="2.5">
+    <rect x="6.5" y="7.5" width="38" height="38" rx="10" fill="#10100e"/>
+    <rect class="tile" x="4" y="3.5" width="38" height="38" rx="10" fill="#ffbd91"/>
+    <path d="M14 13A19 19 0 0 1 33 32M14 21.5A10.5 10.5 0 0 1 24.5 32" stroke-width="4.1" fill="none" stroke-linecap="round"/>
+    <circle cx="14.7" cy="31" r="3.1" fill="#10100e" stroke="none"/>
+  </g>
+</svg>
