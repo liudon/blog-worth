@@ -475,7 +475,6 @@ function renderSponsors(sponsors = []) {
       el.className = 'sponsor-slot is-configured';
       const tip = [item.title, item.description].filter(Boolean).join(' · ');
       if (tip) {
-        el.title = tip;
         el.setAttribute('aria-label', tip);
       }
       if (item.logo) {
@@ -494,6 +493,13 @@ function renderSponsors(sponsors = []) {
           const title = document.createElement('span');
           title.className = 'sponsor-title';
           title.textContent = item.title;
+          if (item.url) {
+            const arrow = document.createElement('span');
+            arrow.className = 'sponsor-arrow';
+            arrow.setAttribute('aria-hidden', 'true');
+            arrow.textContent = '↗';
+            title.append(arrow);
+          }
           copy.append(title);
         }
         if (item.description) {
