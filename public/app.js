@@ -69,7 +69,6 @@ const els = {
   joinStatus: document.getElementById('join-status'),
   breakdownList: document.getElementById('breakdown-list'),
   footYear: document.getElementById('foot-year'),
-  footWrappedLink: document.getElementById('foot-wrapped-link'),
   currentRanking: document.getElementById('current-ranking'),
   publishRank: document.getElementById('publish-rank'),
   rankingSection: document.getElementById('ranking'),
@@ -411,7 +410,6 @@ async function loadRanking() {
     if (data.config) {
       state.config = { ...state.config, ...data.config };
       const wrappedBase = data.config.wrappedUrl || 'https://blog-wrapped.liudon.xyz';
-      els.footWrappedLink.href = wrappedBase;
       if (els.navWrappedLink) els.navWrappedLink.href = wrappedBase;
       renderExamples(data.config.examples || []);
       renderSponsors(state.config.sponsors);
