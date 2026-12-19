@@ -299,6 +299,8 @@ a {
   font: inherit;
   font-size: 13px;
   font-weight: 500;
+  text-decoration: none;
+  white-space: nowrap;
   cursor: pointer;
   transition: color 0.15s;
 }
@@ -1297,6 +1299,8 @@ dialog p {
   font: inherit;
   font-size: 13px;
   font-weight: 500;
+  text-decoration: none;
+  white-space: nowrap;
   cursor: pointer;
   transition: color 0.15s;
 }
@@ -1378,7 +1382,7 @@ body:has(.result-view:not([hidden])) #result-silk { display: block; }
   margin-bottom: 14px;
 }
 .hero.is-counting .mode-switch { display: none; }
-.mode-switch button, .battle-links button {
+.mode-switch button, .battle-links button, .battle-links a {
   display: inline-flex;
   align-items: center;
   gap: 8px;
@@ -1390,7 +1394,7 @@ body:has(.result-view:not([hidden])) #result-silk { display: block; }
   cursor: pointer;
   border-radius: 32px;
 }
-.mode-switch button:hover, .battle-links button:hover { color: var(--text); }
+.mode-switch button:hover, .battle-links button:hover, .battle-links a:hover { color: var(--text); }
 .mode-switch button[aria-pressed=true], #challenge {
   background: var(--glow);
   color: var(--accent-bright);
@@ -1401,8 +1405,24 @@ body:has(.result-view:not([hidden])) #result-silk { display: block; }
   stroke-width: 1.9; stroke-linejoin: round; stroke-linecap: round;
 }
 .versus, .example-vs { color: var(--accent); font: 600 12px var(--sans); }
-.battle-links { display: flex; align-items: center; justify-content: center; margin-top: 18px; }
-.battle-links button { padding: 11px 16px; }
+.battle-links { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 4px 10px; margin-top: 18px; }
+.battle-links button, .battle-links a { padding: 11px 14px; text-decoration: none; }
+.battle-player-link {
+  position: absolute;
+  top: 13%;
+  width: 34%;
+  height: 27%;
+  z-index: 2;
+  border-radius: 18px;
+  cursor: pointer;
+  transition: background-color 0.18s;
+}
+.battle-player-link.is-left { left: 8%; }
+.battle-player-link.is-right { right: 8%; }
+.battle-player-link:hover,
+.battle-player-link:focus-visible {
+  background: rgba(255, 255, 255, 0.05);
+}
 .is-battle .worth-card { aspect-ratio: 1200 / 920; border-radius: 3.5% / 4.56%; }
 .is-battle :is(.worth-card-inner, .battle-links, .breakdown-panel, .retry-form, #join-status, #join-ranking-btn) { display: none; }
 .hero-copy { container-type: inline-size; }
@@ -1414,6 +1434,6 @@ body:has(.result-view:not([hidden])) #result-silk { display: block; }
   .examples-row:has(.example-vs) { column-gap: 6px; font-size: 12px; }
 }
 @media (max-width: 420px) {
-  .battle-links button { padding: 9px 8px; font-size: 13px; }
+  .battle-links button, .battle-links a { padding: 9px 8px; font-size: 13px; }
   .examples-row:has(.example-vs) .meta-label { display: none; }
 }

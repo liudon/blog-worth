@@ -76,6 +76,7 @@ const els = {
   rankingPodium: document.getElementById('ranking-podium'),
   rankingList: document.getElementById('ranking-list'),
   howBtn: document.getElementById('how-btn'),
+  navWrappedLink: document.getElementById('nav-wrapped-link'),
   howDialog: document.getElementById('how-dialog'),
   howCloseBtn: document.getElementById('how-close-btn'),
   sponsorDialog: document.getElementById('sponsor-dialog'),
@@ -83,7 +84,23 @@ const els = {
   sponsorDialogTitle: document.getElementById('sponsor-dialog-title'),
   sponsorDialogDesc: document.getElementById('sponsor-dialog-desc'),
   sponsorContactList: document.getElementById('sponsor-contact-list'),
+  battleLeftLink: document.getElementById('battle-left-link'),
+  battleRightLink: document.getElementById('battle-right-link'),
+  wrappedLink: document.getElementById('wrapped-link'),
 };
+
+function toShareBlogParam(raw) {
+  const s = String(raw || '').trim();
+  if (!s) return '';
+  try {
+    const parsed = new URL(/^https?:\/\//i.test(s) ? s : `https://${s}`);
+    const host = parsed.host.toLowerCase();
+    const pathname = parsed.pathname === '/' ? '' : parsed.pathname.replace(/\/+$/, '');
+    return `${host}${pathname}`;
+  } catch {
+    return s.replace(/^https?:\/\//i, '').replace(/\/+$/, '');
+  }
+}
 
 const CURRENT_YEAR = String(new Date().getFullYear() || 2026);
 if (els.footYear) els.footYear.textContent = CURRENT_YEAR;
@@ -281,8 +298,8 @@ function renderResult(data, opponent = null) {
   cardArt.width = 1200;
   cardReady = paintCard();
   const url = new URL('/', location.origin);
-  url.searchParams.set('blog', data.blog || data.host);
-  if (opponent) url.searchParams.set('vs', opponent.blog || opponent.host);
+  url.searchParams.set('blog', toShareBlogParam(data.blog || data.host));
+  if (opponent) url.searchParams.set('vs', toShareBlogParam(opponent.blog || opponent.host));
   window.history.replaceState({}, '', url);
   els.resultStatus.hidden = true;
   els.worthCard.classList.remove('is-loading');
@@ -291,10 +308,29 @@ function renderResult(data, opponent = null) {
   els.worthCard.classList.add('is-entering');
 
   if (opponent) {
+    [
+      [els.battleLeftLink, data],
+      [els.battleRightLink, opponent],
+    ].forEach(([link, player]) => {
+      if (!link) return;
+      const param = toShareBlogParam(player.blog || player.host);
+      link.hidden = false;
+      link.href = `/?blog=${encodeURIComponent(param)}`;
+      link.dataset.blog = param;
+      link.setAttribute('aria-label', `查看 ${player.host} 估价`);
+      link.title = `查看 ${player.host} 估价`;
+    });
     const notes = [data, opponent].filter(b => b.grade !== 'A' && b.completenessNote);
     els.completenessBox.hidden = !notes.length;
     els.completenessText.textContent = notes.map(b => b.host + ' · ' + b.completenessNote).join('  ');
     return;
+  }
+  if (els.battleLeftLink) els.battleLeftLink.hidden = true;
+  if (els.battleRightLink) els.battleRightLink.hidden = true;
+  if (els.wrappedLink) {
+    const baseWrapped = (state.config.wrappedUrl || 'https://blog-wrapped.liudon.xyz').replace(/\/+$/, '');
+    const param = toShareBlogParam(data.blog || data.host);
+    els.wrappedLink.href = `${baseWrapped}/?blog=${encodeURIComponent(param)}&year=${CURRENT_YEAR}`;
   }
   renderAvatarInto(els.resAvatar, data.avatar, data.title || data.host);
   els.resTitle.textContent = data.title || data.host;
@@ -374,7 +410,9 @@ async function loadRanking() {
     state.rankingData = data;
     if (data.config) {
       state.config = { ...state.config, ...data.config };
-      els.footWrappedLink.href = data.config.wrappedUrl || 'https://blog-wrapped.liudon.xyz';
+      const wrappedBase = data.config.wrappedUrl || 'https://blog-wrapped.liudon.xyz';
+      els.footWrappedLink.href = wrappedBase;
+      if (els.navWrappedLink) els.navWrappedLink.href = wrappedBase;
       renderExamples(data.config.examples || []);
       renderSponsors(state.config.sponsors);
     }
@@ -798,7 +836,7 @@ async function handleCopyLink(event) {
   url.hash = '';
   if (challenge) {
     url.search = '';
-    url.searchParams.set('challenge', state.currentEstimate.blog);
+    url.searchParams.set('challenge', toShareBlogParam(state.currentEstimate.blog || state.currentEstimate.host));
   }
   try {
     await navigator.clipboard.writeText(url.href);
@@ -900,7 +938,7 @@ function openBattle(blog = '') {
   els.blogInput.value = blog;
   els.opponent.value = '';
   const url = new URL('/', location.origin);
-  if (blog) url.searchParams.set('challenge', blog);
+  if (blog) url.searchParams.set('challenge', toShareBlogParam(blog));
   window.history.replaceState({}, '', url);
   window.scrollTo(0, 0);
   (blog ? els.opponent : els.blogInput).focus({preventScroll: true});
@@ -911,6 +949,17 @@ els.battleMode.onclick = () => setMode(true);
 els.newBattle.onclick = () => openBattle();
 document.getElementById('challenge').onclick = handleCopyLink;
 document.getElementById('compare').onclick = () => openBattle(state.currentEstimate.blog);
+[els.battleLeftLink, els.battleRightLink].forEach((link) => {
+  if (!link) return;
+  link.addEventListener('click', (e) => {
+    if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+    const target = link.dataset.blog;
+    if (!target) return;
+    e.preventDefault();
+    setMode(false);
+    runEstimate(target);
+  });
+});
 
 loadRanking();
 const params = new URL(location.href).searchParams;
