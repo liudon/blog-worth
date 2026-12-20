@@ -248,3 +248,98 @@ test('full ranking includes records beyond the configurable visible list', async
   assert.equal(privateBlog.isPublic, false);
   assert.equal((await executeRankingGet({ store, env: { RANKING_LIMIT: '-3' } })).items.length, 500);
 });
+
+test('fresh re-estimate auto-syncs already-public blogs without 24h cooldown and leaves private blogs private', async () => {
+  const { executeEstimate } = await import('../functions/api/estimate.js');
+  const kv = createMemoryKv();
+  const baseNow = Date.UTC(2026, 11, 20, 12, 0, 0);
+  const { computeSiteId } = await import('../functions/_lib/url-safety.js');
+  const publicId = await computeSiteId('https://sync.test/');
+  const leaderId = 'aaaaaaaaaaaa';
+
+  await writePublicRecord(
+    kv,
+    {
+      siteId: leaderId,
+      blog: 'https://leader.test/',
+      host: 'leader.test',
+      title: 'Leader',
+      worth: 50000,
+      spanYears: 5,
+      articleCount: 50,
+      estimatedTotalWords: 50000,
+    },
+    baseNow - 60_000,
+  );
+  await writePublicRecord(
+    kv,
+    {
+      siteId: publicId,
+      blog: 'https://sync.test/',
+      host: 'sync.test',
+      title: 'SyncOld',
+      worth: 10000,
+      spanYears: 1,
+      articleCount: 5,
+      estimatedTotalWords: 5000,
+    },
+    baseNow - 60_000,
+  );
+  await rebuildRankingSnapshot(kv, { now: baseNow - 60_000 });
+
+  const makeFeedHtml = (host, postCount) => async (target) => {
+    const u = String(target);
+    if (u === `https://${host}/`) {
+      return new Response(`<html><head><title>${host}</title></head></html>`, {
+        status: 200,
+        headers: { 'content-type': 'text/html; charset=utf-8' },
+      });
+    }
+    if (u === `https://${host}/rss.xml`) {
+      const items = Array.from({ length: postCount }, (_, i) =>
+        `<item><title>P${i}</title><link>https://${host}/p/${i}</link><pubDate>${new Date(Date.UTC(2026 - Math.floor(i / 2), 10, 1)).toUTCString()}</pubDate><content:encoded><![CDATA[${'博客正文内容测试 '.repeat(40)} ${i}]]></content:encoded></item>`,
+      ).join('');
+      return new Response(`<rss version="2.0" xmlns:content="http://purl.org/rss/1.0/modules/content/"><channel><title>${host}</title>${items}</channel></rss>`, {
+        status: 200,
+        headers: { 'content-type': 'application/xml' },
+      });
+    }
+    if (u === `https://${host}/sitemap.xml`) {
+      const urls = Array.from({ length: postCount }, (_, i) => `<url><loc>https://${host}/p/${i}</loc></url>`).join('');
+      return new Response(`<urlset>${urls}</urlset>`, {
+        status: 200,
+        headers: { 'content-type': 'application/xml' },
+      });
+    }
+    return new Response('Not Found', { status: 404 });
+  };
+
+  const updated = await executeEstimate({
+    blog: 'https://sync.test',
+    force: true,
+    store: kv,
+    fetchImpl: makeFeedHtml('sync.test', 20),
+    now: baseNow,
+  });
+  assert.equal(updated.fromCache, false);
+  assert.equal(updated.isPublic, true);
+  assert.equal(updated.currentRank, 1);
+  assert.equal(updated.rankedWorth, updated.worth.totalWorth);
+  assert.ok(updated.rankedWorth > 50000);
+
+  const rankAfter = await executeRankingGet({ store: kv });
+  assert.equal(rankAfter.items[0].host, 'sync.test');
+  assert.equal(rankAfter.items[0].worth, updated.worth.totalWorth);
+  assert.equal(rankAfter.items[0].rank, 1);
+
+  const privateRes = await executeEstimate({
+    blog: 'https://private.test',
+    force: true,
+    store: kv,
+    fetchImpl: makeFeedHtml('private.test', 8),
+    now: baseNow,
+  });
+  assert.equal(privateRes.isPublic, false);
+  const rankFinal = await executeRankingGet({ store: kv });
+  assert.equal(rankFinal.totalPublic, 2);
+});

@@ -87,7 +87,7 @@ export async function readPublicRecord(store, siteId, { throwOnError = false } =
 
 const publicWriteLocks = new Map();
 
-export async function writePublicRecord(store, rawRecord, now = Date.now()) {
+export async function writePublicRecord(store, rawRecord, now = Date.now(), { bypassCooldown = false } = {}) {
   if (!store || !rawRecord?.siteId) return { ok: false, reason: '存储未配置' };
   const record = canonicalizeRankingPayload({ ...rawRecord, exp: now + 60_000 });
   const prevLock = publicWriteLocks.get(record.siteId) || Promise.resolve();
@@ -101,7 +101,7 @@ export async function writePublicRecord(store, rawRecord, now = Date.now()) {
   await prevLock;
   try {
     const existing = await readPublicRecord(store, record.siteId, { throwOnError: true });
-    if (existing) {
+    if (existing && !bypassCooldown) {
       const lastUpdated = Number(existing.updatedAt || 0);
       if (now - lastUpdated < PUBLIC_UPDATE_COOLDOWN_MS) {
         const nextHours = Math.max(1, Math.ceil((PUBLIC_UPDATE_COOLDOWN_MS - (now - lastUpdated)) / 3_600_000));

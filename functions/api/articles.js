@@ -109,6 +109,7 @@ export async function executeArticlesHydrate({
       env,
       store: effectiveStore,
       now,
+      syncExistingPublic: true,
     });
     return {
       ...enriched,

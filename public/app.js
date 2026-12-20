@@ -740,6 +740,9 @@ async function runEstimate(blog, { force = false, vs = null } = {}) {
     }
     exitCountingStage();
     renderResult(data, opponent);
+    if ((!data.fromCache && data.isPublic) || (opponent && !opponent.fromCache && opponent.isPublic)) {
+      loadRanking();
+    }
     window.scrollTo({ top: 0, behavior: 'smooth' });
   } catch (err) {
     if (stageTimer) {

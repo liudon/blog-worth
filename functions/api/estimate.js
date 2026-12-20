@@ -12,7 +12,9 @@ import {
   readEstimateCache,
   readPublicRecord,
   readRankingSnapshot,
+  upsertRankingSnapshot,
   writeEstimateCache,
+  writePublicRecord,
 } from '../_lib/worth-store.js';
 import {
   HYDRATION_TOKEN_TTL_MS,
@@ -33,16 +35,58 @@ function jsonResponse(status, body) {
   });
 }
 
-export async function attachAuthAndPublicState(result, { env, store, now, allowRankingToken = true }) {
+export async function attachAuthAndPublicState(
+  result,
+  { env, store, now, allowRankingToken = true, syncExistingPublic = false },
+) {
   const signingSecret = env?.SIGNING_SECRET;
+  const blockedSet = parseBlockedBlogs(env?.BLOCKED_BLOGS);
   const [publicRecord, snapshot] = await Promise.all([
     readPublicRecord(store, result.siteId),
-    readRankingSnapshot(store, parseBlockedBlogs(env?.BLOCKED_BLOGS)),
+    readRankingSnapshot(store, blockedSet),
   ]);
   const isPublic = Boolean(publicRecord);
-  const index = snapshot.items.findIndex(item => item.id === result.siteId);
-  const ranked = snapshot.items[index];
-  const currentRank = ranked ? index + 1 : null;
+  let index = snapshot.items.findIndex(item => item.id === result.siteId);
+  let ranked = snapshot.items[index];
+  let currentRank = ranked ? index + 1 : null;
+  let rankedWorth = ranked?.worth ?? null;
+
+  if (syncExistingPublic && result.canRank && store && publicRecord) {
+    const changed =
+      Number(publicRecord.worth) !== Number(result.worth.totalWorth) ||
+      Number(publicRecord.articleCount) !== Number(result.metrics.articleCount) ||
+      Number(publicRecord.spanYears) !== Number(result.metrics.writingSpanYears) ||
+      Number(publicRecord.estimatedTotalWords) !== Number(result.worth.estimatedTotalWords) ||
+      (publicRecord.title || '') !== (result.title || '') ||
+      Boolean(result.avatar && result.avatar !== publicRecord.avatar);
+    if (changed) {
+      const writeRes = await writePublicRecord(
+        store,
+        {
+          siteId: result.siteId,
+          blog: result.blog,
+          host: result.host,
+          title: result.title,
+          avatar: result.avatar || publicRecord.avatar || '',
+          worth: result.worth.totalWorth,
+          grade: result.grade,
+          spanYears: result.metrics.writingSpanYears,
+          articleCount: result.metrics.articleCount,
+          estimatedTotalWords: result.worth.estimatedTotalWords,
+          formulaVersion: result.worth.formulaVersion,
+        },
+        now,
+        { bypassCooldown: true },
+      );
+      if (writeRes.ok) {
+        const upserted = await upsertRankingSnapshot(store, writeRes.entry, { blockedSet, now });
+        currentRank = upserted.rank;
+        rankedWorth = writeRes.entry.worth;
+        ranked = writeRes.entry;
+      }
+    }
+  }
+
   let projectedRank = null;
   if (!ranked && store && snapshot.updatedAt) {
     projectedRank = estimateProjectedRank(snapshot, {
@@ -76,7 +120,7 @@ export async function attachAuthAndPublicState(result, { env, store, now, allowR
     ...result,
     isPublic,
     currentRank,
-    rankedWorth: ranked?.worth ?? null,
+    rankedWorth,
     projectedRank,
     rankingAuth,
   };
@@ -196,6 +240,7 @@ export async function executeEstimate({
       env,
       store: effectiveStore,
       now,
+      syncExistingPublic: true,
     });
     return {
       ...enriched,
