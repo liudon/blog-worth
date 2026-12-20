@@ -9,7 +9,7 @@ import {
   hydrateArticleBatch,
 } from '../_lib/worth-collector.js';
 import { calculateWorth } from '../_lib/worth-engine.js';
-import { getWorthStore, writeEstimateCache } from '../_lib/worth-store.js';
+import { getWorthStore, recordEstimatedSite, writeEstimateCache } from '../_lib/worth-store.js';
 import {
   HYDRATION_TOKEN_TTL_MS,
   signHydrationToken,
@@ -105,6 +105,7 @@ export async function executeArticlesHydrate({
     if (payload.requestedSiteId && payload.requestedSiteId !== result.siteId) {
       await writeEstimateCache(effectiveStore, payload.requestedSiteId, result, now);
     }
+    await recordEstimatedSite(effectiveStore, result.siteId, now);
     const enriched = await attachAuthAndPublicState(result, {
       env,
       store: effectiveStore,

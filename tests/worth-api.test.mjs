@@ -343,3 +343,35 @@ test('fresh re-estimate auto-syncs already-public blogs without 24h cooldown and
   const rankFinal = await executeRankingGet({ store: kv });
   assert.equal(rankFinal.totalPublic, 2);
 });
+
+test('totalEstimated bootstraps deduplicated estimate/public keys and increments monotonically', async () => {
+  const { readEstimatedCount, recordEstimatedSite, writeEstimateCache } = await import('../functions/_lib/worth-store.js');
+  const kv = createMemoryKv();
+  await writeEstimateCache(kv, 'id-a', { worth: { totalWorth: 1000 } }, 1000);
+  await writeEstimateCache(kv, 'id-b', { worth: { totalWorth: 2000 } }, 1000);
+  await writePublicRecord(kv, {
+    siteId: 'id-b',
+    blog: 'https://b.test/',
+    host: 'b.test',
+    title: 'B',
+    worth: 2000,
+    articleCount: 2,
+  }, 1000);
+  await writePublicRecord(kv, {
+    siteId: 'id-c',
+    blog: 'https://c.test/',
+    host: 'c.test',
+    title: 'C',
+    worth: 3000,
+    articleCount: 3,
+  }, 1000);
+  await rebuildRankingSnapshot(kv, { now: 1000 });
+
+  assert.equal(await readEstimatedCount(kv, 1000), 3);
+  assert.equal(await recordEstimatedSite(kv, 'id-b', 2000), 3);
+  assert.equal(await recordEstimatedSite(kv, 'id-d', 3000), 4);
+
+  const ranking = await executeRankingGet({ store: kv });
+  assert.equal(ranking.totalPublic, 2);
+  assert.equal(ranking.totalEstimated, 4);
+});

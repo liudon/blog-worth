@@ -12,6 +12,7 @@ import {
   readEstimateCache,
   readPublicRecord,
   readRankingSnapshot,
+  recordEstimatedSite,
   upsertRankingSnapshot,
   writeEstimateCache,
   writePublicRecord,
@@ -236,6 +237,7 @@ export async function executeEstimate({
     if (siteId !== computedId) {
       await writeEstimateCache(effectiveStore, siteId, result, now);
     }
+    await recordEstimatedSite(effectiveStore, computedId, now);
     const enriched = await attachAuthAndPublicState(result, {
       env,
       store: effectiveStore,

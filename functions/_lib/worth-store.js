@@ -14,6 +14,7 @@ export const PUBLIC_UPDATE_COOLDOWN_MS = 24 * 60 * 60 * 1000;
 export const ESTIMATE_KEY_PREFIX = 'estimate:v1:';
 export const PUBLIC_KEY_PREFIX = 'public:v1:';
 export const RANKING_SNAPSHOT_KEY = 'ranking:v2:all';
+export const ESTIMATED_COUNT_KEY = 'stats:v1:estimated-blogs';
 
 export function estimateKey(siteId) {
   return `${ESTIMATE_KEY_PREFIX}${siteId}`;
@@ -282,4 +283,94 @@ export async function upsertRankingSnapshot(store, entry, { blockedSet = new Set
     snapshot,
     rank: idx !== -1 ? idx + 1 : null,
   };
+}
+
+async function listKeysByPrefix(store, prefix) {
+  const names = [];
+  if (!store || typeof store.list !== 'function') return names;
+  let cursor = undefined;
+  let guard = 0;
+  do {
+    const page = await store.list({
+      prefix,
+      ...(cursor ? { cursor } : {}),
+    });
+    const keys = Array.isArray(page?.keys) ? page.keys : [];
+    for (const k of keys) {
+      if (k?.name) names.push(k.name);
+    }
+    cursor = page?.list_complete ? undefined : page?.cursor;
+    guard += 1;
+  } while (cursor && guard < 1000);
+  return names;
+}
+
+async function bootstrapEstimatedStats(store, now = Date.now()) {
+  const idSet = new Set();
+  const [estKeys, pubKeys] = await Promise.all([
+    listKeysByPrefix(store, ESTIMATE_KEY_PREFIX),
+    listKeysByPrefix(store, PUBLIC_KEY_PREFIX),
+  ]);
+  for (const name of estKeys) {
+    const id = name.slice(ESTIMATE_KEY_PREFIX.length);
+    if (id) idSet.add(id);
+  }
+  for (const name of pubKeys) {
+    const id = name.slice(PUBLIC_KEY_PREFIX.length);
+    if (id) idSet.add(id);
+  }
+  const ids = Array.from(idSet);
+  const stats = { ids, count: ids.length, updatedAt: now };
+  try {
+    await store.put(ESTIMATED_COUNT_KEY, JSON.stringify(stats));
+  } catch {}
+  return stats;
+}
+
+export async function readEstimatedCount(store, now = Date.now()) {
+  if (!store) return 0;
+  try {
+    const raw = await store.get(ESTIMATED_COUNT_KEY);
+    const parsed = safeJsonParse(raw);
+    if (parsed && typeof parsed === 'object' && Number.isFinite(Number(parsed.count))) {
+      return Math.max(0, Math.floor(Number(parsed.count)));
+    }
+    if (typeof store.list === 'function') {
+      const bootstrapped = await bootstrapEstimatedStats(store, now);
+      return bootstrapped.count;
+    }
+    return 0;
+  } catch {
+    return 0;
+  }
+}
+
+export async function recordEstimatedSite(store, siteId, now = Date.now()) {
+  if (!store || !siteId) return 0;
+  const cleanId = String(siteId).trim();
+  if (!cleanId) return 0;
+  try {
+    const raw = await store.get(ESTIMATED_COUNT_KEY);
+    let stats = safeJsonParse(raw);
+    if (!stats || typeof stats !== 'object' || !Array.isArray(stats.ids)) {
+      if (typeof store.list === 'function') {
+        stats = await bootstrapEstimatedStats(store, now);
+      } else {
+        stats = { ids: [], count: 0, updatedAt: now };
+      }
+    }
+    const prevCount = Math.max(0, Math.floor(Number(stats.count) || 0));
+    const idSet = new Set(stats.ids.filter((id) => typeof id === 'string' && id));
+    if (idSet.has(cleanId)) return Math.max(prevCount, idSet.size);
+    idSet.add(cleanId);
+    const nextIds = Array.from(idSet);
+    const nextCount = Math.max(prevCount, nextIds.length);
+    await store.put(
+      ESTIMATED_COUNT_KEY,
+      JSON.stringify({ ids: nextIds, count: nextCount, updatedAt: now }),
+    );
+    return nextCount;
+  } catch {
+    return 0;
+  }
 }

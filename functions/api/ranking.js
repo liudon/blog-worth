@@ -6,6 +6,7 @@ import { buildPublicConfig, isBlockedBlog, parseBlockedBlogs } from '../_lib/sit
 import {
   getWorthStore,
   readEstimateCache,
+  readEstimatedCount,
   readPublicRecord,
   readRankingSnapshot,
   upsertRankingSnapshot,
@@ -27,11 +28,15 @@ function jsonResponse(status, body, cacheControl = 'no-store') {
 export async function executeRankingGet({ env = {}, store = null } = {}) {
   const effectiveStore = store ?? getWorthStore(env);
   const blockedSet = parseBlockedBlogs(env?.BLOCKED_BLOGS);
-  const snapshot = await readRankingSnapshot(effectiveStore, blockedSet);
+  const [snapshot, estimatedCount] = await Promise.all([
+    readRankingSnapshot(effectiveStore, blockedSet),
+    readEstimatedCount(effectiveStore),
+  ]);
   const config = buildPublicConfig(env);
   return {
     updatedAt: snapshot.updatedAt,
     totalPublic: snapshot.totalPublic,
+    totalEstimated: Math.max(estimatedCount, snapshot.totalPublic),
     items: snapshot.items.slice(0, config.rankingLimit).map((item, index) => ({
       ...item,
       rank: index + 1,

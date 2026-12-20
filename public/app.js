@@ -355,9 +355,22 @@ function renderResult(data, opponent = null) {
 }
 
 function renderRanking() {
-  const {items, config} = state.rankingData;
+  const {items, config, totalPublic, totalEstimated} = state.rankingData;
   const limit = config?.rankingLimit ?? 500;
-  document.getElementById('ranking-limit').textContent = 'Top ' + limit.toLocaleString('en-US') + ' · ';
+  const subtitle = document.getElementById('ranking-subtitle');
+  if (subtitle) {
+    const pubCount = Math.max(0, Number(totalPublic) || items.length);
+    const estCount = Math.max(Number(totalEstimated) || 0, pubCount);
+    if (estCount > 0 && pubCount > limit) {
+      subtitle.textContent = `已估价 ${estCount.toLocaleString('en-US')} 个博客 · 展示前 ${limit.toLocaleString('en-US')} 名`;
+    } else if (estCount > 0 && pubCount > 0) {
+      subtitle.textContent = `已估价 ${estCount.toLocaleString('en-US')} 个博客 · ${pubCount.toLocaleString('en-US')} 个公开上榜`;
+    } else if (estCount > 0) {
+      subtitle.textContent = `已估价 ${estCount.toLocaleString('en-US')} 个博客 · 暂无公开上榜`;
+    } else {
+      subtitle.textContent = `Top ${limit.toLocaleString('en-US')} · 按公开博客估价排序`;
+    }
+  }
   els.rankingPodium.replaceChildren();
   els.rankingPodium.hidden = !items.length;
   els.rankingList.textContent = items.length ? '' : '暂无记录';
@@ -740,7 +753,7 @@ async function runEstimate(blog, { force = false, vs = null } = {}) {
     }
     exitCountingStage();
     renderResult(data, opponent);
-    if ((!data.fromCache && data.isPublic) || (opponent && !opponent.fromCache && opponent.isPublic)) {
+    if (!data.fromCache || (opponent && !opponent.fromCache)) {
       loadRanking();
     }
     window.scrollTo({ top: 0, behavior: 'smooth' });
