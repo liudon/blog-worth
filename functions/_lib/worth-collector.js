@@ -190,8 +190,10 @@ function extractDateFromUrl(urlStr) {
   try {
     const pathname = new URL(urlStr).pathname;
     const m = /(?:^|\/)(199\d|20\d{2})\/(0?[1-9]|1[0-2])(?:\/(0?[1-9]|[12]\d|3[01]))?(?:\/|$)/.exec(pathname);
-    if (!m) return '';
-    return `${m[1]}-${String(m[2]).padStart(2, '0')}-${String(m[3] || '01').padStart(2, '0')}`;
+    if (m) return `${m[1]}-${String(m[2]).padStart(2, '0')}-${String(m[3] || '01').padStart(2, '0')}`;
+    const compact = /(?:^|\/)(199\d|20\d{2})\/(0[1-9]|1[0-2])(0[1-9]|[12]\d|3[01])(?:\/|$)/.exec(pathname);
+    if (compact) return `${compact[1]}-${compact[2]}-${compact[3]}`;
+    return '';
   } catch {
     return '';
   }
@@ -768,7 +770,7 @@ export function inferRssUrlProfile(items, siteOrigin) {
       total += 1;
       if (segs.length >= 2) {
         if (LANG_PREFIX_RE.test(segs[0])) langPrefixes.add(segs[0]);
-        const key = /^20\d{2}$/.test(segs[0]) ? '__YEAR__' : segs[0];
+        const key = /^(?:199\d|20\d{2})$/.test(segs[0]) ? '__YEAR__' : segs[0];
         counts.set(key, (counts.get(key) || 0) + 1);
       }
     } catch {}
@@ -819,10 +821,16 @@ export function isLikelyArticleUrl(urlStr, siteOrigin, rssProfileOrPrefix = '') 
       return false;
     }
     if (profile.prefix === '__YEAR__') {
-      return segments.length >= 2 && /^20\d{2}$/.test(segments[0]);
+      return (
+        segments.length >= 2 &&
+        (/^(?:199\d|20\d{2}|0000)$/.test(segments[0]) || Boolean(profile.extraPrefixes?.has(segments[0])))
+      );
     }
     if (profile.prefix) {
-      return segments.length >= 2 && segments[0] === profile.prefix;
+      return (
+        segments.length >= 2 &&
+        (segments[0] === profile.prefix || Boolean(profile.extraPrefixes?.has(segments[0])))
+      );
     }
     if (segments.length === 1 && segments[0].length < 4) return false;
     return true;
@@ -850,7 +858,7 @@ export function parseSitemapXml(xmlText, baseUrl, siteOrigin, now = Date.now(), 
   }
 
   if (/<urlset\b/i.test(text)) {
-    const urls = [];
+    const rawEntries = [];
     const urlRe = /<url\b[^>]*>([\s\S]*?)<\/url>/gi;
     let m;
     while ((m = urlRe.exec(text)) !== null) {
@@ -858,18 +866,48 @@ export function parseSitemapXml(xmlText, baseUrl, siteOrigin, now = Date.now(), 
       if (!loc) continue;
       try {
         const abs = new URL(loc, baseUrl).href;
-        if (!isLikelyArticleUrl(abs, siteOrigin, rssProfile)) continue;
-        const urlDateStr = extractDateFromUrl(abs);
-        const urlTs = parseValidTimestamp(urlDateStr, now);
-        const rawLastmod = firstTagContent(m[1], ['lastmod']);
-        const lastmodHint = parseValidTimestamp(rawLastmod, now);
-        urls.push({
-          url: abs,
-          publishedAt: urlTs,
-          lastmodHint,
-          dateSource: urlTs ? 'url' : '',
-        });
+        rawEntries.push({ abs, rawLastmod: firstTagContent(m[1], ['lastmod']) });
       } catch {}
+    }
+
+    let effectiveProfile = rssProfile;
+    if (rssProfile && typeof rssProfile === 'object' && rssProfile.prefix) {
+      const baseProfile = {
+        prefix: '',
+        hasItems: Boolean(rssProfile.hasItems),
+        langPrefixes: rssProfile.langPrefixes || new Set(),
+      };
+      const prefixCounts = new Map();
+      for (const entry of rawEntries) {
+        if (!isLikelyArticleUrl(entry.abs, siteOrigin, baseProfile)) continue;
+        try {
+          const segs = new URL(entry.abs).pathname.toLowerCase().split('/').filter(Boolean);
+          if (segs.length >= 2) {
+            prefixCounts.set(segs[0], (prefixCounts.get(segs[0]) || 0) + 1);
+          }
+        } catch {}
+      }
+      const extraPrefixes = new Set(rssProfile.extraPrefixes || []);
+      for (const [seg, count] of prefixCounts) {
+        if (count >= 10) extraPrefixes.add(seg);
+      }
+      if (extraPrefixes.size > 0) {
+        effectiveProfile = { ...rssProfile, extraPrefixes };
+      }
+    }
+
+    const urls = [];
+    for (const entry of rawEntries) {
+      if (!isLikelyArticleUrl(entry.abs, siteOrigin, effectiveProfile)) continue;
+      const urlDateStr = extractDateFromUrl(entry.abs);
+      const urlTs = parseValidTimestamp(urlDateStr, now);
+      const lastmodHint = parseValidTimestamp(entry.rawLastmod, now);
+      urls.push({
+        url: entry.abs,
+        publishedAt: urlTs,
+        lastmodHint,
+        dateSource: urlTs ? 'url' : '',
+      });
     }
     return { kind: 'urlset', subSitemaps: [], urls };
   }

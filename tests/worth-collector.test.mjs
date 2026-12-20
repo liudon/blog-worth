@@ -261,6 +261,65 @@ test('inferRssUrlProfile learns /archives/ prefix and filters custom non-article
   );
 });
 
+test('parseSitemapXml preserves legacy /0000/ and /1999/ paths and parses /YYYY/MMDD/ dates', () => {
+  const origin = 'https://kaix.in';
+  const profile = inferRssUrlProfile(
+    [
+      { url: 'https://kaix.in/2026/1220/' },
+      { url: 'https://kaix.in/2026/1209/' },
+      { url: 'https://kaix.in/2026/1208/' },
+      { url: 'https://kaix.in/2026/1129/' },
+    ],
+    origin,
+  );
+  assert.equal(profile.prefix, '__YEAR__');
+
+  const smXml = `<urlset>
+    <url><loc>https://kaix.in/2026/1220/</loc></url>
+    <url><loc>https://kaix.in/0000/post-9/</loc></url>
+    <url><loc>https://kaix.in/1999/old-post/</loc></url>
+    <url><loc>https://kaix.in/subscribe/</loc></url>
+    <url><loc>https://kaix.in/donation/</loc></url>
+  </urlset>`;
+  const parsed = parseSitemapXml(smXml, `${origin}/sitemap.xml`, origin, Date.UTC(2026, 11, 21), profile);
+  assert.deepEqual(
+    parsed.urls.map((u) => u.url),
+    [
+      'https://kaix.in/2026/1220/',
+      'https://kaix.in/0000/post-9/',
+      'https://kaix.in/1999/old-post/',
+    ],
+  );
+  assert.equal(parsed.urls[0].publishedAt, Date.parse('2026-12-20'));
+  assert.equal(parsed.urls[0].dateSource, 'url');
+});
+
+test('parseSitemapXml keeps migrated legacy directory prefixes with >= 10 posts', () => {
+  const origin = 'https://migrated.test';
+  const profile = inferRssUrlProfile(
+    [
+      { url: 'https://migrated.test/posts/a' },
+      { url: 'https://migrated.test/posts/b' },
+      { url: 'https://migrated.test/posts/c' },
+    ],
+    origin,
+  );
+  assert.equal(profile.prefix, 'posts');
+
+  const legacyUrls = Array.from({ length: 12 }, (_, i) => `<url><loc>https://migrated.test/blog/old-${i}</loc></url>`).join('');
+  const smXml = `<urlset>
+    <url><loc>https://migrated.test/posts/a</loc></url>
+    ${legacyUrls}
+    <url><loc>https://migrated.test/promo/one</loc></url>
+    <url><loc>https://migrated.test/promo/two</loc></url>
+  </urlset>`;
+  const parsed = parseSitemapXml(smXml, `${origin}/sitemap.xml`, origin, Date.UTC(2026, 11, 21), profile);
+  assert.equal(parsed.urls.length, 13);
+  assert.ok(parsed.urls.some((u) => u.url === 'https://migrated.test/posts/a'));
+  assert.ok(parsed.urls.some((u) => u.url === 'https://migrated.test/blog/old-0'));
+  assert.ok(!parsed.urls.some((u) => u.url.includes('/promo/')));
+});
+
 test('avgWordCount prefers recent-12m articles when >= 3 and falls back for inactive blogs', async () => {
   const now = Date.UTC(2026, 11, 18);
   const rssXml = `<rss version="2.0" xmlns:content="http://purl.org/rss/1.0/modules/content/"><channel><title>RecentDepth</title>
