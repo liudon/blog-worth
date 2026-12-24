@@ -70,7 +70,6 @@ export async function executeArticlesHydrate({
   };
 
   const batchUrls = payload.pendingUrls.slice(0, BATCH_HYDRATE_SIZE);
-  const remainingUrls = payload.pendingUrls.slice(BATCH_HYDRATE_SIZE);
   const batchRes = await hydrateArticleBatch(batchUrls, {
     now,
     fetchImpl,
@@ -78,6 +77,7 @@ export async function executeArticlesHydrate({
     assertAllowedUrl,
   });
 
+  const remainingUrls = [...batchRes.deferred, ...payload.pendingUrls.slice(BATCH_HYDRATE_SIZE)];
   const mergedHydrated = [...(payload.hydratedEntries || []), ...batchRes.hydrated];
   const finalized = finalizeHydratedEvidence(base, mergedHydrated, now);
   const worth = calculateWorth(finalized.metrics);

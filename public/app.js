@@ -663,9 +663,10 @@ async function fetchEstimate(target, force, reqId) {
     throw new Error(data?.error || '估价失败，请重试');
   }
 
-  let rounds = 0;
-  while (data?.hydration?.payload && data?.hydration?.sig && rounds < 3) {
-    rounds += 1;
+  // Redirects and shell retries can leave a partial batch. Continue only while the signed queue shrinks.
+  let previousRemaining = Infinity;
+  while (data?.hydration?.payload && data?.hydration?.sig && data.hydration.remainingCount < previousRemaining) {
+    previousRemaining = data.hydration.remainingCount;
     try {
       const batchRes = await fetch('/api/articles', {
         method: 'POST',

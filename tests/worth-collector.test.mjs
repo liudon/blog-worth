@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import {
   aggregateWordCounts,
   collectBlogEvidence,
+  hydrateArticleBatch,
+  USER_AGENT,
   inferRssUrlProfile,
   isLikelyArticleUrl,
   parseSitemapXml,
@@ -344,7 +346,7 @@ test('avgWordCount prefers recent-12m articles when >= 3 and falls back for inac
   assert.ok(ev.metrics.avgWordCount > 600, `Expected recent-12m avgWordCount > 600, got ${ev.metrics.avgWordCount}`);
 });
 
-test('Phase 1 -> Phase 2 /api/articles batch hydration completes recent-12m posts and caches result', async () => {
+async function verifyBatchHydration(count, spa, redirect = false) {
   const { executeEstimate } = await import('../functions/api/estimate.js');
   const { executeArticlesHydrate } = await import('../functions/api/articles.js');
   const now = Date.UTC(2026, 11, 18);
@@ -354,18 +356,22 @@ test('Phase 1 -> Phase 2 /api/articles batch hydration completes recent-12m post
     async put(k, v) { kvMap.set(k, v); },
     async list() { return { keys: [], list_complete: true, cursor: '' }; },
   };
-  const urls = Array.from({ length: 48 }, (_, i) => `https://batch.test/p/${i + 1}`);
+  const urls = Array.from({ length: count }, (_, i) => `https://batch.test/p/${i + 1}`);
   const rssXml = `<rss version="2.0"><channel><title>Batch</title>
     ${urls.slice(0, 5).map((u, i) => `<item><title>P${i}</title><link>${u}</link><pubDate>2026-12-0${i + 1}T08:00:00Z</pubDate></item>`).join('')}
   </channel></rss>`;
   const sitemapXml = `<urlset>${urls.map((u, i) => `<url><loc>${u}</loc><lastmod>2026-11-${String((i % 28) + 1).padStart(2, '0')}T08:00:00Z</lastmod></url>`).join('')}</urlset>`;
-  const fetchImpl = async (target) => {
+  const fetchImpl = async (target, { headers }) => {
     const u = String(target);
     if (u === 'https://batch.test/') return makeResponse('<html><head><title>Batch</title></head></html>', { url: u });
     if (u === 'https://batch.test/rss.xml') return makeResponse(rssXml, { url: u, contentType: 'application/xml' });
     if (u === 'https://batch.test/sitemap.xml') return makeResponse(sitemapXml, { url: u, contentType: 'application/xml' });
-    const idx = urls.indexOf(u);
+    if (redirect && urls.includes(u)) return new Response(null, { status: 301, headers: { location: u + '/' } });
+    const idx = urls.indexOf(redirect ? u.replace(/\/$/, '') : u);
     if (idx !== -1) {
+      if (spa && headers['User-Agent'] === USER_AGENT) {
+        return makeResponse('<body><div id="app"></div></body>', { url: u });
+      }
       return makeResponse(
         `<html><head><meta property="article:published_time" content="2026-${String((idx % 6) + 6).padStart(2, '0')}-10T08:00:00Z"></head><body><article>${`批量补全正文内容 ${idx} `.repeat(80)}</article></body></html>`,
         { url: u },
@@ -379,7 +385,9 @@ test('Phase 1 -> Phase 2 /api/articles batch hydration completes recent-12m post
   assert.ok(res.hydration?.payload, 'Expected Phase 1 to return hydration payload');
   assert.equal(kvMap.size, 0, 'Phase 1 should not write partial cache before hydration finishes');
 
+  let rounds = 0;
   while (res.hydration?.payload) {
+    assert.ok(++rounds <= (redirect ? 6 : 3), 'Must finish in bounded batches');
     res = await executeArticlesHydrate({
       payload: res.hydration.payload,
       sig: res.hydration.sig,
@@ -391,10 +399,16 @@ test('Phase 1 -> Phase 2 /api/articles batch hydration completes recent-12m post
   }
   assert.equal(res.hydration, null);
   assert.equal(res.grade, 'A');
-  assert.equal(res.metrics.recent12mPosts, 48);
-  assert.equal(res.metrics.wordSampleCount, 48);
+  assert.equal(res.metrics.recent12mPosts, count);
+  assert.equal(res.metrics.wordSampleCount, count);
   assert.ok(kvMap.size >= 1, 'Final Phase 2 batch should write estimate cache');
-});
+}
+
+test('Phase 1 -> Phase 2 /api/articles batch hydration completes recent-12m posts and caches result',
+  () => verifyBatchHydration(48, false));
+
+test('SPA retries preserve all 60 articles across the initial budget and signed batches',
+  () => verifyBatchHydration(60, true));
 
 test('collectBlogEvidence discovers /feed/ even when earlier fallback paths return SPA HTML shells', async () => {
   const now = Date.UTC(2026, 11, 24, 12, 0, 0);
@@ -424,3 +438,41 @@ test('collectBlogEvidence discovers /feed/ even when earlier fallback paths retu
   assert.equal(ev.metrics.recent12mActiveMonths, 2);
   assert.equal(ev.metrics.trustedDateCount, 3);
 });
+
+test('SPA articles retry once with Googlebot within the batch budget', async () => {
+  const urls = Array.from({ length: 20 }, (_, i) => 'https://spa.test/post/' + i + '/');
+  const shell = '<body><div id="app"></div><script type="module" src="/app.js"></script></body>';
+  const article = '<meta property="article:published_time" content="2026-12-24T08:32:15Z"><article>这是一篇真实的博客文章，记录今天发生的事情。</article>';
+  const now = Date.UTC(2026, 11, 25);
+  const calls = new Map();
+  const fetchImpl = async (url, { headers }) => {
+    const uas = calls.get(url) || [];
+    uas.push(headers['User-Agent']);
+    calls.set(url, uas);
+    return makeResponse(headers['User-Agent'] === USER_AGENT ? shell : article, { url });
+  };
+  const result = await hydrateArticleBatch(urls, { now, fetchImpl });
+  assert.equal(result.hydrated.length, 20);
+  assert.equal(result.subrequestsUsed, 26);
+  for (const hit of result.hydrated) {
+    assert.equal(hit.publishedAt, Date.parse('2026-12-24T08:32:15Z'));
+    assert.ok(hit.wordCount > 10);
+    const uas = calls.get(hit.url);
+    if (uas.length === 2) assert.equal(uas[0], USER_AGENT);
+    assert.match(uas.at(-1), /Googlebot\/2\.1/);
+  }
+
+  for (const [body, status, budgetLimit, expected] of [
+    [article, 200, 5, 1], ['<body>Checking your browser</body>', 200, 5, 1],
+    [shell, 403, 5, 1], [shell, 200, 1, 1], [shell, 200, 5, 2],
+  ]) {
+    const batch = await hydrateArticleBatch([urls[0]], {
+      now, budgetLimit, fetchImpl: async (url) => makeResponse(body, { url, status }),
+    });
+    assert.equal(batch.subrequestsUsed, expected);
+    assert.equal(batch.hydrated.length, body === article ? 1 : 0);
+  }
+});
+
+test('redirected SPA articles survive Phase 2 overflow and finish before caching',
+  () => verifyBatchHydration(60, true, true));

@@ -1,5 +1,5 @@
 /**
- * Bounded 20-subrequest blog evidence collector for BlogWorth.
+ * Bounded blog evidence collector for BlogWorth.
  * Zero `node:*` imports — runs identically in Cloudflare Workers and Node.js >= 22.
  */
 
@@ -8,6 +8,7 @@ import { isPrivateIp, normalizeBlogUrl, toDisplayHost } from './url-safety.js';
 export const USER_AGENT = 'BlogWorth/1.0 (+https://blog-worth.liudon.xyz)';
 export const DEFAULT_SUBREQUEST_BUDGET = 45;
 export const BATCH_HYDRATE_SIZE = 20;
+const GOOGLEBOT_UA = 'Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)';
 const SAMPLE_CONCURRENCY = 6;
 const MAX_RECENT_HYDRATE_TOTAL = 60;
 
@@ -62,19 +63,6 @@ export function createSubrequestBudget(limit = DEFAULT_SUBREQUEST_BUDGET) {
       return true;
     },
   };
-}
-
-function isNonRetryableHttp(error) {
-  const status = Number(error?.status);
-  return (
-    status === 400 ||
-    status === 401 ||
-    status === 403 ||
-    status === 404 ||
-    status === 410 ||
-    status === 451 ||
-    status === 567
-  );
 }
 
 function decodeHtmlEntities(text) {
@@ -398,6 +386,7 @@ async function safeFetchText(
     assertHostname = async () => {},
     assertAllowedUrl = () => {},
     budget = null,
+    userAgent = USER_AGENT,
     maxRedirects = 2,
   } = {},
 ) {
@@ -420,7 +409,7 @@ async function safeFetchText(
         signal: controller.signal,
         redirect: 'manual',
         headers: {
-          'User-Agent': USER_AGENT,
+          'User-Agent': userAgent,
           Accept:
             'application/rss+xml, application/atom+xml, application/feed+json, application/json, application/xml, text/xml, text/html;q=0.9, */*;q=0.8',
         },
@@ -436,6 +425,9 @@ async function safeFetchText(
         }
         if (hop >= maxRedirects) throw new Error('重定向次数过多');
         currentUrl = normalizeBlogUrl(new URL(loc, currentUrl).href);
+        if (userAgent === GOOGLEBOT_UA && new URL(currentUrl).origin !== new URL(url).origin) {
+          userAgent = USER_AGENT;
+        }
         continue;
       }
 
@@ -1126,6 +1118,42 @@ function isBulkLastmod(articles) {
   return maxCount / total >= 0.6;
 }
 
+// Local to one collection/batch. Two successful shell conversions enable reuse for sibling URLs.
+// A normal article or failed alternate view disables reuse for mixed directories.
+async function fetchArticlePage(url, request, renderHints) {
+  const parsed = new URL(url);
+  const directory = parsed.origin + parsed.pathname.replace(/[^/]+\/?$/, '');
+  const direct = renderHints.get(directory) >= 2;
+  let alternate = direct;
+  try {
+    let res = await safeFetchText(url, { ...request, userAgent: direct ? GOOGLEBOT_UA : USER_AGENT });
+    if (isRedirectedToSiteRoot(url, res.finalUrl)) {
+      renderHints.set(directory, -1);
+      return null;
+    }
+    let bodyInfo = inspectArticleBody(res.text);
+    const shell = !bodyInfo.parseable && !bodyInfo.isChallengePage &&
+      (bodyInfo.isLoadingShell || bodyInfo.wordCount === 0) &&
+      /<(?:body|script|div)\b/i.test(res.text);
+    if (!direct && shell && new URL(res.finalUrl).origin === parsed.origin &&
+        !extractArticleMetadata(res.text, res.finalUrl, request.now).isListingPage) {
+      alternate = true;
+      res = await safeFetchText(res.finalUrl, { ...request, maxRedirects: 0, userAgent: GOOGLEBOT_UA });
+      bodyInfo = inspectArticleBody(res.text);
+    }
+    const metadata = extractArticleMetadata(res.text, res.finalUrl, request.now);
+    if (!alternate || new URL(res.finalUrl).origin !== parsed.origin || !bodyInfo.parseable || metadata.isListingPage) {
+      renderHints.set(directory, -1);
+    } else if (renderHints.get(directory) !== -1) {
+      renderHints.set(directory, (renderHints.get(directory) || 0) + 1);
+    }
+    return { res, bodyInfo, metadata };
+  } catch (err) {
+    if (alternate) renderHints.set(directory, -1);
+    throw err;
+  }
+}
+
 async function fetchAndExtractArticles(
   urls,
   {
@@ -1134,30 +1162,27 @@ async function fetchAndExtractArticles(
     assertHostname = async () => {},
     assertAllowedUrl = () => {},
     budget,
+    deferred,
+    renderHints = new Map(),
     timeoutMs = 4500,
     maxRedirects = 2,
   } = {},
 ) {
   const extracted = [];
   for (let i = 0; i < urls.length; i += SAMPLE_CONCURRENCY) {
-    const capacity = budget ? Math.min(SAMPLE_CONCURRENCY, budget.remaining) : SAMPLE_CONCURRENCY;
-    if (capacity <= 0) break;
-    const batch = urls.slice(i, i + capacity);
+    if (budget && budget.remaining <= 0) {
+      deferred?.push(...urls.slice(i));
+      break;
+    }
+    const batch = urls.slice(i, i + SAMPLE_CONCURRENCY);
     const results = await Promise.all(
       batch.map(async (url) => {
         try {
-          const res = await safeFetchText(url, {
-            timeoutMs,
-            maxBytes: 1.5 * 1024 * 1024,
-            fetchImpl,
-            assertHostname,
-            assertAllowedUrl,
-            budget,
-            maxRedirects,
-          });
-          if (isRedirectedToSiteRoot(url, res.finalUrl)) return null;
-          const bodyInfo = inspectArticleBody(res.text);
-          const meta = extractArticleMetadata(res.text, res.finalUrl, now);
+          const page = await fetchArticlePage(url, {
+            now, maxBytes: 1.5 * 1024 * 1024, fetchImpl, assertHostname, assertAllowedUrl, budget, timeoutMs, maxRedirects,
+          }, renderHints);
+          if (!page) return null;
+          const { bodyInfo, metadata: meta } = page;
           if (meta.isListingPage || !bodyInfo.parseable) return null;
           return {
             url,
@@ -1167,7 +1192,7 @@ async function fetchAndExtractArticles(
             fingerprint: bodyInfo.fingerprint || '',
           };
         } catch (err) {
-          if (err?.code === 'BUDGET_EXHAUSTED' || isNonRetryableHttp(err)) return null;
+          if (err?.code === 'BUDGET_EXHAUSTED') deferred?.push(url);
           return null;
         }
       }),
@@ -1186,12 +1211,14 @@ export async function hydrateArticleBatch(
     fetchImpl = fetch,
     assertHostname = async () => {},
     assertAllowedUrl = () => {},
-    budgetLimit = 30,
+    budgetLimit = DEFAULT_SUBREQUEST_BUDGET,
   } = {},
 ) {
   const budget = createSubrequestBudget(budgetLimit);
   const targetUrls = (Array.isArray(urls) ? urls : []).slice(0, BATCH_HYDRATE_SIZE);
+  const deferred = [];
   const hydrated = await fetchAndExtractArticles(targetUrls, {
+    deferred,
     now,
     fetchImpl,
     assertHostname,
@@ -1200,6 +1227,7 @@ export async function hydrateArticleBatch(
   });
   return {
     hydrated,
+    deferred,
     subrequestsUsed: budget.used,
   };
 }
@@ -1678,8 +1706,15 @@ export async function collectBlogEvidence(
     }
   };
 
+  // Keep the favicon reservation even when articles require redirects or a second request.
+  const renderHints = new Map();
+  const articleBudget = {
+    get remaining() { return Math.max(0, budget.remaining - faviconReserve); },
+    consume(count) { return this.remaining >= count && budget.consume(count); },
+  };
+
   // Phase 1a: hydrate up to 2 earliest undated posts for accurate writing span
-  const phase1BudgetAvail = Math.max(0, budget.remaining - faviconReserve);
+  const phase1BudgetAvail = articleBudget.remaining;
   if (earliestToHydrate.length > 0 && phase1BudgetAvail > 0) {
     const spanUrls = earliestToHydrate.slice(0, Math.min(2, phase1BudgetAvail)).map((it) => it.url);
     const spanHits = await fetchAndExtractArticles(spanUrls, {
@@ -1687,7 +1722,8 @@ export async function collectBlogEvidence(
       fetchImpl,
       assertHostname,
       assertAllowedUrl,
-      budget,
+      budget: articleBudget,
+      renderHints,
     });
     for (const hit of spanHits) applyHitToArticle(hit);
   }
@@ -1699,19 +1735,17 @@ export async function collectBlogEvidence(
       !it.url.includes('#/') &&
       !it.url.includes('#!/'),
   );
-  const availForRecent = Math.max(0, budget.remaining - faviconReserve);
-  const phase1RecentUrls = needRecentHydrate.slice(0, availForRecent).map((it) => it.url);
-  const pendingRecentUrls = needRecentHydrate
-    .slice(availForRecent, availForRecent + BATCH_HYDRATE_SIZE * 2)
-    .map((it) => it.url);
-
-  if (phase1RecentUrls.length > 0) {
-    const recentHits = await fetchAndExtractArticles(phase1RecentUrls, {
+  // Shell retries and redirects also consume the budget. Queue actual overflow, up to all 60 candidates.
+  const pendingRecentUrls = [];
+  if (needRecentHydrate.length > 0) {
+    const recentHits = await fetchAndExtractArticles(needRecentHydrate.map((it) => it.url), {
+      deferred: pendingRecentUrls,
       now,
       fetchImpl,
       assertHostname,
       assertAllowedUrl,
-      budget,
+      budget: articleBudget,
+      renderHints,
     });
     for (const hit of recentHits) applyHitToArticle(hit);
   }
