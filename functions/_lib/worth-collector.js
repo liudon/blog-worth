@@ -11,7 +11,7 @@ export const BATCH_HYDRATE_SIZE = 20;
 const SAMPLE_CONCURRENCY = 6;
 const MAX_RECENT_HYDRATE_TOTAL = 60;
 
-const COMMON_FEED_PATHS = ['/rss.xml', '/feed.xml', '/atom.xml', '/index.xml', '/feed', '/feed/', '/index.json'];
+const COMMON_FEED_PATHS = ['/rss.xml', '/feed.xml', '/atom.xml', '/index.xml', '/feed/', '/feed', '/index.json'];
 const COMMON_SITEMAP_PATHS = ['/sitemap.xml', '/sitemap_index.xml', '/post-sitemap.xml'];
 const COMMON_SEARCH_PATHS = ['/search.json', '/index.json', '/content.json'];
 const COMMON_ARCHIVE_PATHS = ['/archives/', '/archives', '/archive/', '/archive'];
@@ -1406,13 +1406,15 @@ export async function collectBlogEvidence(
     for (const it of bestFeed.items) mergeItem(it);
   } else {
     const declared = discovery.feedLinks.map((f) => f.url);
+    const declaredSet = new Set(declared);
     const candidates = [...declared, ...COMMON_FEED_PATHS.map((p) => new URL(p, origin).href)].filter(
       (u, idx, arr) => arr.indexOf(u) === idx,
     );
     let feedAttempts = 0;
     for (const cand of candidates) {
-      if (feedAttempts >= 3 || budget.remaining <= 0) break;
+      if (feedAttempts >= 8 || budget.remaining <= 0) break;
       if (bestFeed && bestFeed.items.length > 25) break;
+      if (bestFeed && !declaredSet.has(cand)) break;
       feedAttempts += 1;
       try {
         const res = await safeFetchText(cand, {

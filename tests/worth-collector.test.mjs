@@ -395,3 +395,32 @@ test('Phase 1 -> Phase 2 /api/articles batch hydration completes recent-12m post
   assert.equal(res.metrics.wordSampleCount, 48);
   assert.ok(kvMap.size >= 1, 'Final Phase 2 batch should write estimate cache');
 });
+
+test('collectBlogEvidence discovers /feed/ even when earlier fallback paths return SPA HTML shells', async () => {
+  const now = Date.UTC(2026, 11, 24, 12, 0, 0);
+  const spaHtml = '<!doctype html><html><head><title>SPA Blog</title></head><body><div id="app"></div></body></html>';
+  const rssXml = `<rss version="2.0" xmlns:content="http://purl.org/rss/1.0/modules/content/"><channel><title>SPA Blog</title>
+    <item><title>Post 1</title><link>https://spa.test/post/1/</link><pubDate>Thu, 24 Dec 2026 08:00:00 GMT</pubDate><description>Summary 1</description></item>
+    <item><title>Post 2</title><link>https://spa.test/post/2/</link><pubDate>Tue, 22 Dec 2026 08:00:00 GMT</pubDate><description>Summary 2</description></item>
+    <item><title>Post 3</title><link>https://spa.test/post/3/</link><pubDate>Mon, 30 Nov 2026 08:00:00 GMT</pubDate><description>Summary 3</description></item>
+  </channel></rss>`;
+  const fetchImpl = async (target) => {
+    const u = String(target);
+    if (u === 'https://spa.test/feed/') {
+      return makeResponse(rssXml, { url: u, contentType: 'application/rss+xml; charset=utf-8' });
+    }
+    if (u === 'https://spa.test/sitemap.xml') {
+      return makeResponse('<urlset><url><loc>https://spa.test/post/1/</loc></url><url><loc>https://spa.test/post/2/</loc></url><url><loc>https://spa.test/post/3/</loc></url></urlset>', { url: u, contentType: 'application/xml' });
+    }
+    if (u.startsWith('https://spa.test/')) {
+      return makeResponse(spaHtml, { url: u, contentType: 'text/html; charset=utf-8' });
+    }
+    return makeResponse('Not Found', { status: 404, url: u });
+  };
+
+  const ev = await collectBlogEvidence('https://spa.test', { fetchImpl, now });
+  assert.equal(ev.metrics.articleCount, 3);
+  assert.equal(ev.metrics.recent12mPosts, 3);
+  assert.equal(ev.metrics.recent12mActiveMonths, 2);
+  assert.equal(ev.metrics.trustedDateCount, 3);
+});
